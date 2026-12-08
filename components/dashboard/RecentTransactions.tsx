@@ -9,6 +9,8 @@ import {
   RecentExpenseItem,
   RecentIncomeItem,
 } from "@/services/analytics";
+import { getProjects, type ProjectSummary } from "@/services/projects";
+import { ProjectPicker } from "@/components/projects/ProjectPicker";
 
 const categoryColors = [
   { bg: "rgb(34 197 94 / 0.2)", text: "rgb(34 197 94)", border: "rgb(34 197 94)" },
@@ -50,6 +52,7 @@ type Tab = "all" | "expense" | "income";
 
 type Row = {
   key: string;
+  id: string; // expense: the message/receipt id (one project per receipt)
   kind: "expense" | "income";
   amount: number;
   category: string;
@@ -57,6 +60,8 @@ type Row = {
   date: string;
   channel: "whatsapp" | "telegram";
   dateAssumed: boolean;
+  projectId: string | null;
+  projectName: string | null;
 };
 
 const LIMIT = 15;
@@ -68,6 +73,7 @@ export function RecentTransactions() {
   const [tab, setTab] = useState<Tab>("all");
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
 
   useEffect(() => {
     const fetchAll = async () => {
@@ -88,11 +94,23 @@ export function RecentTransactions() {
       setIsLoading(false);
     };
     fetchAll();
+    // Projects are optional here: without them the rows just show no project picker.
+    getProjects()
+      .then((res) => res.success && setProjects(res.data))
+      .catch((err) => console.error("Failed to fetch projects:", err));
   }, []);
+
+  /** Moves every row of the same receipt, since a project applies to the whole receipt. */
+  const moveExpense = (expenseId: string, projectId: string | null, projectName: string | null) => {
+    setExpenses((prev) =>
+      prev.map((e) => (e.id === expenseId ? { ...e, project_id: projectId, project_name: projectName } : e)),
+    );
+  };
 
   const rows = useMemo<Row[]>(() => {
     const exp: Row[] = expenses.map((e, i) => ({
       key: `e-${e.id}-${i}`,
+      id: e.id,
       kind: "expense",
       amount: e.amount,
       category: e.category,
@@ -100,9 +118,12 @@ export function RecentTransactions() {
       date: e.date,
       channel: e.source || "whatsapp",
       dateAssumed: false,
+      projectId: e.project_id ?? null,
+      projectName: e.project_name ?? null,
     }));
     const inc: Row[] = income.map((e, i) => ({
       key: `i-${e.id}-${i}`,
+      id: e.id,
       kind: "income",
       amount: e.amount,
       category: e.category,
@@ -110,6 +131,8 @@ export function RecentTransactions() {
       date: e.date,
       channel: e.channel || "whatsapp",
       dateAssumed: !e.date_from_message,
+      projectId: null,
+      projectName: null,
     }));
     const pick = tab === "expense" ? exp : tab === "income" ? inc : [...exp, ...inc];
     // Both lists arrive newest-first; a stable sort by date keeps that order within a day.
@@ -202,17 +225,28 @@ export function RecentTransactions() {
                   </span>
                   <div className="min-w-0">
                     <p className="text-sm font-medium truncate">{row.label}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDate(row.date)}
-                      {row.dateAssumed && (
-                        <span
-                          className="ml-1 cursor-help"
-                          title="No date in the message — using the time it was sent"
-                        >
-                          ≈
-                        </span>
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <span>
+                        {formatDate(row.date)}
+                        {row.dateAssumed && (
+                          <span
+                            className="ml-1 cursor-help"
+                            title="No date in the message — using the time it was sent"
+                          >
+                            ≈
+                          </span>
+                        )}
+                      </span>
+                      {!isIncome && (
+                        <ProjectPicker
+                          expenseId={row.id}
+                          projectId={row.projectId}
+                          projectName={row.projectName}
+                          projects={projects}
+                          onChange={(id, name) => moveExpense(row.id, id, name)}
+                        />
                       )}
-                    </p>
+                    </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-3">

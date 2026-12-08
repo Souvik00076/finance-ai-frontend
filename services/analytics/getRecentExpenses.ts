@@ -9,6 +9,8 @@ export interface RecentExpenseItem {
   description: string;
   date: string;
   source: "whatsapp" | "telegram";
+  project_id?: string | null;
+  project_name?: string | null;
 }
 
 /**
